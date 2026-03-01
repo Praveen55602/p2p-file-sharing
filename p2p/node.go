@@ -1,10 +1,10 @@
-package main
+package p2p
 
 import (
+	"encoding/gob"
 	"fmt"
 	"log"
 	"net"
-	"time"
 )
 
 // Node represents a single peer in our P2P network
@@ -50,51 +50,47 @@ func (n *Node) handleConnection(conn net.Conn) {
 	// In production, we'd want to handle connection teardown gracefully,
 	// but for now, ensure it closes when the function exits.
 	defer conn.Close()
-	// Send a quick greeting
-	fmt.Fprintf(conn, "Hello from node %s!\n", n.ListenAddr)
 
-	//Buffer to hold incoming data
-	buf := make([]byte, 1024)
+	// gob encoder to send the initial message to the peer
+	encoder := gob.NewEncoder(conn)
+	handshakeMsg := Message{
+		Type:    MsgHandshake,
+		Payload: []byte(n.ListenAddr),
+	}
+
+	if err := encoder.Encode(&handshakeMsg); err != nil {
+		log.Printf("Failed to send handshake: %v\n", err)
+		return
+	}
+
+	// Set up a decoder to read incoming messages continuously
+	decoder := gob.NewDecoder(conn)
 
 	//Infinite read loop from this specific connection
 	for {
-		readLen, err := conn.Read(buf)
+		var msg Message
+		// Decode blocks until a complete Gob message is received
+		err := decoder.Decode(&msg)
 		if err != nil {
-			log.Printf("Connection closed or error reading from %s: %v\n", conn.RemoteAddr(), err)
-			return // Exit the goroutine if the connection drops
+			log.Printf("Connection closed or decode error from %s: %v\n", conn.RemoteAddr(), err)
+			return
 		}
-		// Print whatever we receive from the peer
-		fmt.Printf("[Received at %s]: %s", n.ListenAddr, string(buf[:readLen]))
+
+		// 3. Route the message based on its Type
+		n.processMessage(conn, msg)
 	}
 }
 
-func main() {
-	// Boot up our first node on port 3000
-	node := NewNode(":3000")
-	go func() {
-		log.Fatal(node.Start())
-	}()
-
-	// Give Node 1 a split second to ensure its listener is ready
-	time.Sleep(1 * time.Second)
-
-	// Boot up another node to test the p2p connection
-	// Boot up our first node on port 3000
-	node2 := NewNode(":4000")
-	go func() {
-		log.Fatal(node2.Start())
-	}()
-
-	// Give Node 2 a split second to ensure its listener is ready
-	time.Sleep(1 * time.Second)
-
-	if err := node2.ConnectToPeer("localhost" + node.ListenAddr); err != nil {
-		log.Fatal(err)
+func (n *Node) processMessage(conn net.Conn, msg Message) {
+	switch msg.Type {
+	case MsgHandshake:
+		log.Printf("[Node %s] Received Handshake from peer: %s\n", n.ListenAddr, string(msg.Payload))
+	case MsgRequestFile:
+		log.Printf("[Node %s] Peer %s is requesting a file...\n", n.ListenAddr, conn.RemoteAddr())
+		// TODO: Implement file retrieval and chunk transmission
+	default:
+		log.Printf("Received unknown message type: %d\n", msg.Type)
 	}
-
-	// Prevent the main thread from exiting immediately.
-	// An empty select statement blocks forever, keeping our background goroutines running.
-	select {}
 }
 
 func (n *Node) ConnectToPeer(peerAddr string) error {
