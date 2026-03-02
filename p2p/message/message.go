@@ -6,10 +6,12 @@ import "encoding/gob"
 type MessageType int
 
 const (
-	MsgHandshake       MessageType = iota //0
-	MsgProvideManifest                    // Node 1 sends the file blueprint to Node 2
-	MsgProvideChunk                       // Node 1 sends the actual chunk bytes back
-	MsgRequestChunk                       // Node 2 asks for a specific chunk hash
+	MsgHandshake MessageType = iota //0
+	MsgProvideManifest
+	MsgProvideChunk
+	MsgRequestChunk
+	MsgCancelChunk
+	MsgChunkNotFound
 	MsgRequestPeers
 	MsgProvidePeers
 )
@@ -31,8 +33,14 @@ type HandshakePayload struct {
 	ListenAddr string
 }
 
+type ChunkNotFoundPayload struct {
+	Hash     string
+	PeerAddr string
+}
+
 func init() {
 	// ... existing registrations
 	gob.Register(HandshakePayload{})
 	gob.Register(PeerListPayload{})
+	gob.Register(ChunkNotFoundPayload{})
 }

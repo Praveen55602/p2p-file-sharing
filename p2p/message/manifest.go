@@ -16,6 +16,7 @@ type ManifestPayload struct {
 // RequestChunkPayload is sent when a node wants a specific piece
 type RequestChunkPayload struct {
 	Hash string
+	Addr string
 }
 
 // ProvideChunkPayload is the actual file data being transferred

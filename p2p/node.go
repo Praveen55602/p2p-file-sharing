@@ -5,23 +5,28 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"os"
 	"p2p-network/p2p/message"
+	"path/filepath"
 	"sync"
 
 	"github.com/Praveen55602/file-chunker/assembler"
+	"github.com/Praveen55602/file-chunker/manifest"
 )
 
 // Node represents a single peer in our P2P network
 type Node struct {
 	ListenAddr string
 	Listener   net.Listener
-
 	KnownPeers *message.PeerStore
 
 	// State management for our active download
-	mu           sync.Mutex           // Protects state from concurrent goroutines
-	assembler    *assembler.Assembler // Handles the file writing
-	activeChunks map[string]bool      // The checklist to see what all chunks are downloaded.
+	mu           sync.Mutex // Protects state from concurrent goroutines
+	workerQueue  chan string
+	assembler    *assembler.Assembler       // Handles the file writing
+	activeChunks map[string]bool            // The checklist to see what all chunks are downloaded.
+	peerLacks    map[string]map[string]bool //Tracks what peers DO NOT have.
+	peerLacksMu  sync.RWMutex
 }
 
 // NewNode initializes a new node
@@ -30,6 +35,10 @@ func NewNode(listenAddr string) *Node {
 		ListenAddr:   listenAddr,
 		KnownPeers:   message.NewPeerStore(),
 		activeChunks: make(map[string]bool),
+		// We use a large buffered channel so we can instantly dump
+		// thousands of hashes into it without blocking the main thread.
+		workerQueue: make(chan string, 50000),
+		peerLacks:   make(map[string]map[string]bool),
 	}
 }
 
@@ -79,35 +88,134 @@ func (n *Node) handleConnection(conn net.Conn, encoder *gob.Encoder) {
 		}
 
 		// 3. Route the message based on its Type
-		n.processMessage(conn, encoder, msg)
+		n.processMessage(encoder, msg)
 	}
 }
 
-func (n *Node) processMessage(conn net.Conn, encoder *gob.Encoder, msg message.Message) {
+func (n *Node) processMessage(encoder *gob.Encoder, msg message.Message) {
 	switch msg.Type {
 	case message.MsgHandshake:
-		payload, ok := msg.Payload.(message.HandshakePayload)
-		if !ok {
-			log.Printf("[Node: %s] failed to decode HandshakePayload\n", n.ListenAddr)
-			return
-		}
-
-		log.Printf("[Node %s] handshake received! from peer %s\n", n.ListenAddr, payload.ListenAddr)
-		log.Printf("[Node: %s] preparing to connect with peer %s\n", n.ListenAddr, payload.ListenAddr)
-		// NOW we safely add them to our address book
-		n.KnownPeers.Add(payload.ListenAddr)
-		n.requestPeers(encoder, payload.ListenAddr)
+		n.msgHandshakeHandler(msg, encoder)
 	case message.MsgRequestPeers:
 		// A peer is asking who we know(gossip protocol) Send them our peerStore
-		n.msgRequestPeersHandler(msg, encoder, conn)
+		n.msgRequestPeersHandler(msg, encoder)
 	case message.MsgProvidePeers:
 		// Someone has responded so our request for known peers
 		n.msgProvidePeerListHandler(msg)
+	case message.MsgProvideChunk:
+		// someone send us some data that we had requested
+		n.msgProvideChunkHandler(msg)
+	case message.MsgRequestChunk:
+		n.msgRequestChunkHandler(msg, encoder)
+	case message.MsgCancelChunk:
+	case message.MsgChunkNotFound:
+		n.msgChunkNotFoundHandler(msg)
 	}
 
 }
 
-func (n *Node) msgRequestPeersHandler(msg message.Message, encoder *gob.Encoder, conn net.Conn) {
+func (n *Node) msgChunkNotFoundHandler(msg message.Message) {
+	payload, ok := msg.Payload.(message.ChunkNotFoundPayload)
+	if !ok {
+		return
+	}
+	n.peerLacksMu.Lock()
+	if n.peerLacks[payload.PeerAddr] == nil {
+		n.peerLacks[payload.PeerAddr] = make(map[string]bool)
+	}
+	n.peerLacks[payload.PeerAddr][payload.Hash] = true // Mark it!
+	n.peerLacksMu.Unlock()
+
+	log.Printf("[Node %s] Peer %s rejected chunk %s. Re-queuing.\n", n.ListenAddr, payload.PeerAddr, payload.Hash[:8])
+
+	// Instantly put it back on the queue, skipping the 5-second timeout!
+	n.workerQueue <- payload.Hash
+}
+
+func (n *Node) msgRequestChunkHandler(msg message.Message, encoder *gob.Encoder) {
+	payload, ok := msg.Payload.(message.RequestChunkPayload)
+	if !ok {
+		return
+	}
+
+	// 1. The peer wants a chunk! Let's look for it on our local disk.
+	chunkPath := filepath.Join("./chunks", payload.Hash)
+	data, err := os.ReadFile(chunkPath)
+	if err != nil {
+		log.Printf("[Node %s] I don't have chunk %s. Telling peer.\n", n.ListenAddr, payload.Hash[:8])
+		encoder.Encode(&message.Message{
+			Type:    message.MsgChunkNotFound,
+			Payload: message.ChunkNotFoundPayload{Hash: payload.Hash, PeerAddr: n.ListenAddr},
+		})
+		return
+	}
+
+	// 2. We have the data! Package it into our response envelope.
+	response := message.Message{
+		Type: message.MsgProvideChunk,
+		Payload: message.ProvideChunkPayload{
+			Hash: payload.Hash,
+			Data: data,
+		},
+	}
+
+	// 3. Send the heavy bytes back over the exact same TCP connection
+	if err := encoder.Encode(&response); err != nil {
+		log.Printf("[Node %s] Failed to upload chunk to peer: %v\n", n.ListenAddr, err)
+	} else {
+		log.Printf("[Node %s] Uploaded chunk %s to peer!\n", n.ListenAddr, payload.Hash[:8])
+	}
+}
+
+func (n *Node) msgProvideChunkHandler(msg message.Message) {
+	payload, ok := msg.Payload.(message.ProvideChunkPayload)
+	if !ok {
+		return
+	}
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	// If we already finished this chunk (maybe two peers sent it), ignore it
+	if n.activeChunks[payload.Hash] {
+		return
+	}
+
+	// Hand it to the chunker to verify the SHA-256 hash and write to disk
+	err := n.assembler.WriteChunk(payload.Hash, payload.Data)
+	if err != nil {
+		log.Printf("REJECTED CHUNK %s: %v\n", payload.Hash[:8], err)
+		// FAULT TOLERANCE: The peer sent us bad data. Put it back on the queue!
+
+		//this might cause issue, since if someone sends wrong hash then we might accidently add a unknown hash in our worker queue
+		n.workerQueue <- payload.Hash
+		return
+	}
+
+	// Success! Mark it off the checklist
+	n.activeChunks[payload.Hash] = true
+	log.Printf("[Node %s] Verified and saved chunk %s\n", n.ListenAddr, payload.Hash[:8])
+
+	// Check if the entire file is done
+	// n.checkIfDownloadComplete()
+}
+
+func (n *Node) msgHandshakeHandler(msg message.Message, encoder *gob.Encoder) {
+	payload, ok := msg.Payload.(message.HandshakePayload)
+	if !ok {
+		log.Printf("[Node: %s] failed to decode HandshakePayload\n", n.ListenAddr)
+		return
+	}
+
+	log.Printf("[Node %s] handshake received! from peer %s\n", n.ListenAddr, payload.ListenAddr)
+	log.Printf("[Node: %s] preparing to connect with peer %s\n", n.ListenAddr, payload.ListenAddr)
+	// NOW we safely add them to our address book
+	n.KnownPeers.Add(payload.ListenAddr)
+	n.requestPeers(encoder, payload.ListenAddr)
+	go n.chunkWorker(payload.ListenAddr, encoder)
+}
+
+func (n *Node) msgRequestPeersHandler(msg message.Message, encoder *gob.Encoder) {
 	payload, ok := msg.Payload.(string)
 	if !ok {
 		log.Println("Failed to decode peer list request payload")
@@ -229,4 +337,24 @@ func (n *Node) sendHandshake(encoder *gob.Encoder, addr string) {
 	} else {
 		log.Printf("[Node: %s] successfully sent handshake message to node %s\n", n.ListenAddr, addr)
 	}
+}
+
+func (n *Node) StartDownload(manifest *manifest.Manifest, targetFile string) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	log.Printf("Initializing download for %s (%d chunks)\n", manifest.Filename, len(manifest.ChunkHashes))
+
+	assembler, err := assembler.NewAssembler(manifest, targetFile)
+	if err != nil {
+		return err
+	}
+	n.assembler = assembler
+	n.activeChunks = make(map[string]bool)
+	// Dump every single hash onto the conveyor belt
+	for _, hash := range manifest.ChunkHashes {
+		n.activeChunks[hash] = false
+		n.workerQueue <- hash // The sleeping workers will instantly wake up and grab these!
+	}
+
+	return nil
 }
