@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+// This tells the compiler to output the generated Go code into your existing p2p folder
+option go_package = "./proto";
+
+package p2p;
+
+// The P2PNode service replaces our entire readLoop and switch statement
+service P2PNode {
+    // 1. Handshake: I tell you my address, you tell me yours
+    rpc Handshake(NodeInfo) returns (NodeInfo);
+
+    // 2. Gossip: I give you my peers, you give me yours
+    rpc ExchangePeers(PeerList) returns (PeerList);
+
+    // 3. The Download: I ask for a hash, you stream the bytes back
+    // Notice the 'stream' keyword! This solves the 512KB memory block.
+    rpc DownloadChunk(ChunkRequest) returns (stream ChunkPayload);
+}
+
+message NodeInfo {
+    string listen_addr = 1;
+}
+
+message PeerList {
+    repeated string addresses = 1;
+}
+
+message ChunkRequest {
+    string hash = 1;
+}
+
+message ChunkPayload {
+    bytes data = 1;
+}

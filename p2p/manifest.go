@@ -1,4 +1,4 @@
-package message
+package p2p
 
 import (
 	"encoding/gob"
