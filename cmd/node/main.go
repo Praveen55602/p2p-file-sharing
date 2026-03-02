@@ -1,36 +1,35 @@
 package main
 
 import (
+	"flag"
 	"log"
 	"p2p-network/p2p"
 	"time"
 )
 
 func main() {
-	// Boot up our first node on port 3000
-	node := p2p.NewNode(":3000")
+	listenAddr := flag.String("listen", ":3000", "Port to listen on")
+	peerAddr := flag.String("peer", "", "Initial peer to connect to")
+	flag.Parse()
+
+	node := p2p.NewNode(*listenAddr)
+
+	// 1. Start listening
 	go func() {
-		log.Fatal(node.Start())
+		if err := node.Start(); err != nil {
+			log.Fatalf("Server failed: %v", err)
+		}
 	}()
+	time.Sleep(1 * time.Second) // Let the server boot
 
-	// Give Node 1 a split second to ensure its listener is ready
-	time.Sleep(1 * time.Second)
-
-	// Boot up another node to test the p2p connection
-	// Boot up our first node on port 3000
-	node2 := p2p.NewNode(":4000")
-	go func() {
-		log.Fatal(node2.Start())
-	}()
-
-	// Give Node 2 a split second to ensure its listener is ready
-	time.Sleep(1 * time.Second)
-
-	if err := node2.ConnectToPeer("localhost" + node.ListenAddr); err != nil {
-		log.Fatal(err)
+	// 2. If a peer flag was provided, dial it to join the swarm
+	if *peerAddr != "" {
+		log.Printf("Bootstrapping network by connecting to %s...\n", *peerAddr)
+		if err := node.ConnectToPeer(*peerAddr); err != nil {
+			log.Printf("Failed to connect to initial peer: %v", err)
+		}
 	}
 
-	// Prevent the main thread from exiting immediately.
-	// An empty select statement blocks forever, keeping our background goroutines running.
+	// 3. Keep the node running
 	select {}
 }
