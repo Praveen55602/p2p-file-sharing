@@ -1,50 +1,123 @@
 package p2p
 
-// import (
-// 	"encoding/gob"
-// 	"log"
-// 	"p2p-network/p2p/message"
-// 	"time"
-// )
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"p2p-network/p2p/proto"
+	"path/filepath"
+	"time"
 
-// // chunkWorker acts as a dedicated downloader for a specific peer connection.
-// // It constantly pulls missing hashes from the channel and requests them.
-// func (n *Node) chunkWorker(peerAddr string, encoder *gob.Encoder) {
+	"github.com/Praveen55602/file-chunker/assembler"
+)
 
-// 	// This loop will naturally pause (block) if the channel is empty,
-// 	// costing zero CPU until a download actually starts.
-// 	for hash := range n.workerQueue {
+type Worker struct {
+	assembler     *assembler.Assembler
+	chunksSaveDir string
+	workQueue     chan string
+	peerAddr      string
+	peerClient    proto.P2PNodeClient
+	downloadCtx   context.Context
+	StopWorker    context.CancelFunc
+}
 
-// 		n.peerLacksMu.RLock()
-// 		if n.peerLacks[peerAddr] != nil && n.peerLacks[peerAddr][hash] {
-// 			n.peerLacksMu.Unlock()
-// 			n.workerQueue <- hash
-// 			// Optional but recommended: Add a tiny sleep so if NO peers have it,
-// 			// your CPU doesn't spin at 100% instantly processing the same hash.
-// 			time.Sleep(10 * time.Millisecond)
-// 			continue
-// 		}
-// 		n.peerLacksMu.RUnlock()
+func NewWorker(ctx context.Context, assembler *assembler.Assembler, chunksSaveDir string, workQueue chan string, peerAddr string, peerClient proto.P2PNodeClient) *Worker {
 
-// 		req := message.Message{
-// 			Type:    message.MsgRequestChunk,
-// 			Payload: hash,
-// 		}
+	w := &Worker{}
+	w.downloadCtx, w.StopWorker = context.WithCancel(ctx)
+	w.assembler = assembler
+	w.chunksSaveDir = chunksSaveDir
+	w.workQueue = workQueue
+	w.peerAddr = peerAddr
+	w.peerClient = peerClient
+	return w
+}
 
-// 		err := encoder.Encode(&req)
-// 		if err != nil {
-// 			log.Printf("[Node %s] Lost connection to %s. Re-queuing chunk %s\n", n.ListenAddr, peerAddr, hash[:8])
+func (w *Worker) Start() {
+	//inform the client as well that we've planned to pull some chunks from them
+	log.Printf("Started gRPC chunk worker for peer %s\n", w.peerAddr)
+	for {
+		select {
+		case <-w.downloadCtx.Done():
+			log.Printf("Shutting down worker for peer %s\n", w.peerAddr)
+			return
+		case hash, ok := <-w.workQueue:
+			if !ok {
+				log.Printf("Shuttting down worker for peer %s as channel is closed", w.peerAddr)
+				return
+			}
+			w.HandleDownload(hash)
+		}
+	}
+}
 
-// 			// FAULT TOLERANCE: The peer died before we could ask.
-// 			// Put the hash right back on the conveyor belt for another worker to grab.
-// 			n.workerQueue <- hash
+func (w *Worker) HandleDownload(hash string) {
+	// 1. THE WATCHDOG: Give the peer exactly 10 seconds to stream the entire 512KB chunk.
+	// If they fail, gRPC will automatically sever the stream and return an error!
+	chunkCtx, cancel := context.WithTimeout(w.downloadCtx, 50*time.Second)
+	defer cancel()
+	chunkData, err := w.DownloadChunksFromStream(chunkCtx, hash)
+	if err != nil {
+		w.workQueue <- hash // Put it back on the conveyor belt
+		time.Sleep(10 * time.Millisecond)
+		return
+	}
 
-// 			// Kill this specific worker goroutine since the connection is dead.
-// 			return
-// 		}
+	//some delay in worker while assembling to see the workers in action
+	time.Sleep(5 * time.Second)
+	// Verify and Save
+	err = w.assembler.WriteChunk(hash, chunkData)
+	if err != nil {
+		log.Printf("REJECTED CHUNK %s from %s: %v\n", hash[:8], w.peerAddr, err)
+		w.workQueue <- hash // Data was corrupted, try again!
+	} else {
+		log.Printf("Successfully downloaded and verified chunk %s from %s\n", hash[:8], w.peerAddr)
 
-// 		// (In a highly advanced production system, you would wait for a response here
-// 		// before grabbing the next hash to avoid overwhelming the peer's bandwidth.
-// 		// For our MVP, we will let the workers pull as fast as they can!)
-// 	}
-// }
+		//save chunk
+		if err := w.saveChunk(chunkData); err != nil {
+			log.Print(err)
+		}
+
+		// n.checkIfDownloadComplete()
+	}
+}
+
+func (w *Worker) DownloadChunksFromStream(ctx context.Context, hash string) ([]byte, error) {
+	//fix this part as well
+	req := &proto.ChunkRequest{Hash: hash, ManifestId: "testfile.jpg"}
+	stream, err := w.peerClient.DownloadChunk(ctx, req)
+	if err != nil {
+		// Did they explicitly tell us they don't have it?
+		return nil, err
+	}
+
+	var chunkData []byte
+
+	for {
+		payload, err := stream.Recv()
+		if err == io.EOF {
+			return chunkData, nil
+		}
+		if err == nil {
+			// Append the block to our buffer
+			chunkData = append(chunkData, payload.Data...)
+			continue
+		}
+		log.Printf("Stream failed from %s for chunk %s: %v\n", w.peerAddr, hash[:8], err)
+		return nil, err
+	}
+}
+
+func (w *Worker) saveChunk(chunkData []byte) error {
+	hash := sha256.Sum256(chunkData)
+	hashedString := hex.EncodeToString(hash[:])
+	chunkPath := filepath.Join(w.chunksSaveDir, hashedString)
+	if err := os.WriteFile(chunkPath, chunkData, 0755); err != nil {
+		return fmt.Errorf("failed to save chunk %s: %w", hashedString, err)
+	}
+	return nil
+}

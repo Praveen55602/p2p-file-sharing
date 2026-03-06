@@ -3,7 +3,7 @@ module p2p-network
 go 1.24.3
 
 require (
-	github.com/Praveen55602/file-chunker v0.1.1 // indirect
+	github.com/Praveen55602/file-chunker v0.2.1 // indirect
 	golang.org/x/net v0.48.0 // indirect
 	golang.org/x/sys v0.39.0 // indirect
 	golang.org/x/text v0.32.0 // indirect

@@ -2,6 +2,7 @@ package p2p
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -10,9 +11,12 @@ import (
 	"sync"
 	"time"
 
+	"p2p-network/p2p/common"
 	"p2p-network/p2p/proto"
 
 	"github.com/Praveen55602/file-chunker/assembler"
+	"github.com/Praveen55602/file-chunker/manifest"
+	man "github.com/Praveen55602/file-chunker/manifest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -22,29 +26,18 @@ import (
 type Node struct {
 	// This ensures our struct officially satisfies the gRPC server interface
 	proto.UnimplementedP2PNodeServer
-
-	ListenAddr string
-	KnownPeers *PeerStore
-	grpcServer *grpc.Server
-
-	// Maps a peer's address to their active gRPC Client Stub
-	peers   map[string]proto.P2PNodeClient
-	peersMu sync.RWMutex
-
-	// Download State
-	mu           sync.Mutex
-	assembler    *assembler.Assembler
-	activeChunks map[string]bool
-	workQueue    chan string
+	ListenAddr     string
+	KnownPeers     *PeerStore
+	grpcServer     *grpc.Server
+	mu             sync.Mutex
+	activeLeechers map[*manifest.Manifest]Leecher
 }
 
 func NewNode(listenAddr string) *Node {
 	return &Node{
-		ListenAddr:   listenAddr,
-		KnownPeers:   NewPeerStore(),
-		peers:        make(map[string]proto.P2PNodeClient),
-		activeChunks: make(map[string]bool),
-		workQueue:    make(chan string, 50000),
+		ListenAddr:     listenAddr,
+		KnownPeers:     NewPeerStore(),
+		activeLeechers: make(map[*manifest.Manifest]Leecher),
 	}
 }
 
@@ -69,7 +62,7 @@ func (n *Node) Start() error {
 // 1. Handshake: A peer is introducing themselves to us
 func (n *Node) Handshake(ctx context.Context, req *proto.NodeInfo) (*proto.NodeInfo, error) {
 	log.Printf("[Node %s] Handshake received from %s", n.ListenAddr, req.ListenAddr)
-	n.KnownPeers.Add(req.ListenAddr)
+	n.KnownPeers.Add(req.ListenAddr, nil)
 
 	// We reply with our own address
 	return &proto.NodeInfo{ListenAddr: n.ListenAddr}, nil
@@ -81,8 +74,7 @@ func (n *Node) ExchangePeers(ctx context.Context, req *proto.PeerList) (*proto.P
 	for _, addr := range req.Addresses {
 		if addr != n.ListenAddr && !n.KnownPeers.Has(addr) {
 			log.Printf("[Node %s] Discovered new peer via gossip: %s", n.ListenAddr, addr)
-			n.KnownPeers.Add(addr)
-			// (In the next step, we will trigger the client to dial them here)
+			n.KnownPeers.Add(addr, nil)
 		}
 	}
 
@@ -92,11 +84,25 @@ func (n *Node) ExchangePeers(ctx context.Context, req *proto.PeerList) (*proto.P
 
 // 3. The Download: A peer wants a file chunk!
 func (n *Node) DownloadChunk(req *proto.ChunkRequest, stream proto.P2PNode_DownloadChunkServer) error {
-	chunkPath := filepath.Join("./chunks", req.Hash)
+
+	chunkDir, err := common.GetChunksDir()
+	if err != nil {
+		log.Printf("[DownloadChunk] failed to get files directory: %w", err)
+		return status.Errorf(codes.Internal, "Internal server error")
+	}
+
+	//need to work and find some better logic for this part
+	fileName := req.ManifestId[:len(req.ManifestId)-4]
+	// fileName, err := common.GetFileNameFromManifest(tmpManifest)
+	if err != nil {
+		log.Printf("[DownloadChunk] failed to get file name from manifest: %w", err)
+		return status.Errorf(codes.Internal, "Internal server error")
+	}
+	chunkPath := filepath.Join(chunkDir, fileName, req.Hash)
 	file, err := os.Open(chunkPath)
 	if err != nil {
 		// gRPC uses standard status codes. This explicitly tells the client "I don't have it!"
-		return status.Errorf(codes.NotFound, "Chunk not found on this node")
+		return status.Errorf(codes.NotFound, "Chunk not found on this node failed to open file")
 	}
 	defer file.Close()
 
@@ -153,17 +159,15 @@ func (n *Node) ConnectToPeer(peerAddr string) error {
 		return err
 	}
 
-	n.KnownPeers.Add(peerAddr)
-
 	// Save this client stub in our connection pool so the chunk workers can use it later!
-	n.peersMu.Lock()
-	n.peers[peerAddr] = client
-	n.peersMu.Unlock()
+	n.KnownPeers.Add(peerAddr, client)
 
 	log.Printf("[Node %s] Handshake successful! with peer %s\n", n.ListenAddr, peerAddr)
 
 	// --- THE GOSSIP (Peer Exchange) ---
 	peerListReq := &proto.PeerList{Addresses: n.KnownPeers.GetAll()}
+	// peerListReq.Addresses = append(peerListReq.Addresses, n.ListenAddr)
+
 	peerListRes, err := client.ExchangePeers(ctx, peerListReq)
 	if err != nil {
 		log.Printf("Failed to exchange peers with %s: %v", peerAddr, err)
@@ -179,8 +183,114 @@ func (n *Node) ConnectToPeer(peerAddr string) error {
 			go n.ConnectToPeer(newPeerAddr)
 		}
 	}
+	return nil
+}
 
-	// (In the next step, we will start the chunkWorker goroutine here)
+// filename
+func (n *Node) StartDownload(manifestDir string, downloadDir string) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	// runtime.Breakpoint()
+	manifest, err := manifest.LoadManifest(manifestDir)
+	if err != nil {
+		log.Print(err)
+		return err
+	}
+
+	log.Printf("Initializing download for %s (%d chunks)\n", manifest.Filename, len(manifest.ChunkHashes))
+
+	// runtime.Breakpoint()
+	filePath, err := downloadDirectorySetup(manifest, downloadDir)
+	if err != nil {
+		return err
+	}
+
+	// runtime.Breakpoint()
+	fileChunkDir, err := chunkDirectorySetup(manifest)
+	if err != nil {
+		return err
+	}
+	//create a assembler which will assemble the chunks and create a file for that at filePath
+	assembler, err := assembler.NewAssembler(manifest, filePath)
+	if err != nil {
+		return err
+	}
+
+	// runtime.Breakpoint()
+	downloadCtx, cancel := context.WithCancel(context.Background())
+	leecher := NewLeecher(manifest, cancel)
+
+	n.KnownPeers.mu.RLock()
+	for addrs, client := range n.KnownPeers.peers {
+		//create a connection with the peer so that we can download chunks from it.
+		if client == nil {
+			conn, err := grpc.NewClient(addrs, grpc.WithTransportCredentials(insecure.NewCredentials()))
+			if err != nil {
+				return err
+			}
+
+			// 3. Create the Client Stub from our generated protobuf code
+			client = proto.NewP2PNodeClient(conn)
+			n.KnownPeers.Add(addrs, client)
+		}
+		newWorker := NewWorker(downloadCtx, assembler, fileChunkDir, leecher.leechQueue, addrs, client)
+		leecher.AddNewWorker(newWorker, addrs)
+	}
+	n.KnownPeers.mu.RUnlock()
+
+	n.activeLeechers[manifest] = *leecher
+
+	leecher.StartLeeching()
 
 	return nil
+}
+
+// And the helper:
+// func (n *Node) checkIfDownloadComplete() {
+// 	for _, done := range n.activeChunks {
+// 		if !done {
+// 			return // Still missing chunks
+// 		}
+// 	}
+// 	log.Printf("🎉 DOWNLOAD COMPLETE! File successfully assembled by Node %s\n", n.ListenAddr)
+// }
+
+func chunkDirectorySetup(manifest *man.Manifest) (string, error) {
+	// create a chunk directory if not already there
+	chunkDir, err := common.GetChunkSaveDir()
+	if err != nil {
+		return "", err
+	}
+	err = os.MkdirAll(chunkDir, 0755)
+	if err != nil {
+		return "", fmt.Errorf("failed to create chunk directory %s: %w", chunkDir, err)
+	}
+
+	// create another directory inside chunkDir to store the chunks
+	fileChunkDirName, err := common.GetFileNameFromManifest(*manifest)
+	if err != nil {
+		return "", err
+	}
+	fileChunkDir := filepath.Join(chunkDir, fileChunkDirName)
+	if err := os.MkdirAll(fileChunkDir, os.ModePerm); err != nil {
+		return "", fmt.Errorf("failed to create chunks directory: %s for the file: %s to save the chunks: %w", fileChunkDir, manifest.Filename, err)
+	}
+	return fileChunkDir, nil
+}
+
+func downloadDirectorySetup(manifest *man.Manifest, downloadDir string) (string, error) {
+	//create download directory if not already there
+	err := os.MkdirAll(downloadDir, 0755)
+	if err != nil {
+		return "", fmt.Errorf("failed to create download directory %s: %w", downloadDir, err)
+	}
+
+	// create a file path to store the file that will be generated from chunks
+	fileName, err := common.GetFileNameFromManifest(*manifest)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(downloadDir, fileName), nil
+
 }

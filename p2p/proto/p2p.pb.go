@@ -2,7 +2,7 @@
 // versions:
 // 	protoc-gen-go v1.36.11
 // 	protoc        v7.34.0
-// source: p2p/proto/p2p.proto
+// source: p2p.proto
 
 package proto
 
@@ -30,7 +30,7 @@ type NodeInfo struct {
 
 func (x *NodeInfo) Reset() {
 	*x = NodeInfo{}
-	mi := &file_p2p_proto_p2p_proto_msgTypes[0]
+	mi := &file_p2p_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -42,7 +42,7 @@ func (x *NodeInfo) String() string {
 func (*NodeInfo) ProtoMessage() {}
 
 func (x *NodeInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_proto_p2p_proto_msgTypes[0]
+	mi := &file_p2p_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -55,7 +55,7 @@ func (x *NodeInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeInfo.ProtoReflect.Descriptor instead.
 func (*NodeInfo) Descriptor() ([]byte, []int) {
-	return file_p2p_proto_p2p_proto_rawDescGZIP(), []int{0}
+	return file_p2p_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *NodeInfo) GetListenAddr() string {
@@ -74,7 +74,7 @@ type PeerList struct {
 
 func (x *PeerList) Reset() {
 	*x = PeerList{}
-	mi := &file_p2p_proto_p2p_proto_msgTypes[1]
+	mi := &file_p2p_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -86,7 +86,7 @@ func (x *PeerList) String() string {
 func (*PeerList) ProtoMessage() {}
 
 func (x *PeerList) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_proto_p2p_proto_msgTypes[1]
+	mi := &file_p2p_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -99,7 +99,7 @@ func (x *PeerList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerList.ProtoReflect.Descriptor instead.
 func (*PeerList) Descriptor() ([]byte, []int) {
-	return file_p2p_proto_p2p_proto_rawDescGZIP(), []int{1}
+	return file_p2p_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *PeerList) GetAddresses() []string {
@@ -112,13 +112,14 @@ func (x *PeerList) GetAddresses() []string {
 type ChunkRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Hash          string                 `protobuf:"bytes,1,opt,name=hash,proto3" json:"hash,omitempty"`
+	ManifestId    string                 `protobuf:"bytes,2,opt,name=manifest_id,json=manifestId,proto3" json:"manifest_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ChunkRequest) Reset() {
 	*x = ChunkRequest{}
-	mi := &file_p2p_proto_p2p_proto_msgTypes[2]
+	mi := &file_p2p_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -130,7 +131,7 @@ func (x *ChunkRequest) String() string {
 func (*ChunkRequest) ProtoMessage() {}
 
 func (x *ChunkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_proto_p2p_proto_msgTypes[2]
+	mi := &file_p2p_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -143,12 +144,19 @@ func (x *ChunkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChunkRequest.ProtoReflect.Descriptor instead.
 func (*ChunkRequest) Descriptor() ([]byte, []int) {
-	return file_p2p_proto_p2p_proto_rawDescGZIP(), []int{2}
+	return file_p2p_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ChunkRequest) GetHash() string {
 	if x != nil {
 		return x.Hash
+	}
+	return ""
+}
+
+func (x *ChunkRequest) GetManifestId() string {
+	if x != nil {
+		return x.ManifestId
 	}
 	return ""
 }
@@ -162,7 +170,7 @@ type ChunkPayload struct {
 
 func (x *ChunkPayload) Reset() {
 	*x = ChunkPayload{}
-	mi := &file_p2p_proto_p2p_proto_msgTypes[3]
+	mi := &file_p2p_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -174,7 +182,7 @@ func (x *ChunkPayload) String() string {
 func (*ChunkPayload) ProtoMessage() {}
 
 func (x *ChunkPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_proto_p2p_proto_msgTypes[3]
+	mi := &file_p2p_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -187,7 +195,7 @@ func (x *ChunkPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChunkPayload.ProtoReflect.Descriptor instead.
 func (*ChunkPayload) Descriptor() ([]byte, []int) {
-	return file_p2p_proto_p2p_proto_rawDescGZIP(), []int{3}
+	return file_p2p_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ChunkPayload) GetData() []byte {
@@ -197,18 +205,20 @@ func (x *ChunkPayload) GetData() []byte {
 	return nil
 }
 
-var File_p2p_proto_p2p_proto protoreflect.FileDescriptor
+var File_p2p_proto protoreflect.FileDescriptor
 
-const file_p2p_proto_p2p_proto_rawDesc = "" +
+const file_p2p_proto_rawDesc = "" +
 	"\n" +
-	"\x13p2p/proto/p2p.proto\x12\x03p2p\"+\n" +
+	"\tp2p.proto\x12\x03p2p\"+\n" +
 	"\bNodeInfo\x12\x1f\n" +
 	"\vlisten_addr\x18\x01 \x01(\tR\n" +
 	"listenAddr\"(\n" +
 	"\bPeerList\x12\x1c\n" +
-	"\taddresses\x18\x01 \x03(\tR\taddresses\"\"\n" +
+	"\taddresses\x18\x01 \x03(\tR\taddresses\"C\n" +
 	"\fChunkRequest\x12\x12\n" +
-	"\x04hash\x18\x01 \x01(\tR\x04hash\"\"\n" +
+	"\x04hash\x18\x01 \x01(\tR\x04hash\x12\x1f\n" +
+	"\vmanifest_id\x18\x02 \x01(\tR\n" +
+	"manifestId\"\"\n" +
 	"\fChunkPayload\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data2\x9c\x01\n" +
 	"\aP2PNode\x12)\n" +
@@ -217,25 +227,25 @@ const file_p2p_proto_p2p_proto_rawDesc = "" +
 	"\rDownloadChunk\x12\x11.p2p.ChunkRequest\x1a\x11.p2p.ChunkPayload0\x01B\tZ\a./protob\x06proto3"
 
 var (
-	file_p2p_proto_p2p_proto_rawDescOnce sync.Once
-	file_p2p_proto_p2p_proto_rawDescData []byte
+	file_p2p_proto_rawDescOnce sync.Once
+	file_p2p_proto_rawDescData []byte
 )
 
-func file_p2p_proto_p2p_proto_rawDescGZIP() []byte {
-	file_p2p_proto_p2p_proto_rawDescOnce.Do(func() {
-		file_p2p_proto_p2p_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_p2p_proto_p2p_proto_rawDesc), len(file_p2p_proto_p2p_proto_rawDesc)))
+func file_p2p_proto_rawDescGZIP() []byte {
+	file_p2p_proto_rawDescOnce.Do(func() {
+		file_p2p_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_p2p_proto_rawDesc), len(file_p2p_proto_rawDesc)))
 	})
-	return file_p2p_proto_p2p_proto_rawDescData
+	return file_p2p_proto_rawDescData
 }
 
-var file_p2p_proto_p2p_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
-var file_p2p_proto_p2p_proto_goTypes = []any{
+var file_p2p_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_p2p_proto_goTypes = []any{
 	(*NodeInfo)(nil),     // 0: p2p.NodeInfo
 	(*PeerList)(nil),     // 1: p2p.PeerList
 	(*ChunkRequest)(nil), // 2: p2p.ChunkRequest
 	(*ChunkPayload)(nil), // 3: p2p.ChunkPayload
 }
-var file_p2p_proto_p2p_proto_depIdxs = []int32{
+var file_p2p_proto_depIdxs = []int32{
 	0, // 0: p2p.P2PNode.Handshake:input_type -> p2p.NodeInfo
 	1, // 1: p2p.P2PNode.ExchangePeers:input_type -> p2p.PeerList
 	2, // 2: p2p.P2PNode.DownloadChunk:input_type -> p2p.ChunkRequest
@@ -249,26 +259,26 @@ var file_p2p_proto_p2p_proto_depIdxs = []int32{
 	0, // [0:0] is the sub-list for field type_name
 }
 
-func init() { file_p2p_proto_p2p_proto_init() }
-func file_p2p_proto_p2p_proto_init() {
-	if File_p2p_proto_p2p_proto != nil {
+func init() { file_p2p_proto_init() }
+func file_p2p_proto_init() {
+	if File_p2p_proto != nil {
 		return
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_p2p_proto_p2p_proto_rawDesc), len(file_p2p_proto_p2p_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_p2p_proto_rawDesc), len(file_p2p_proto_rawDesc)),
 			NumEnums:      0,
 			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
-		GoTypes:           file_p2p_proto_p2p_proto_goTypes,
-		DependencyIndexes: file_p2p_proto_p2p_proto_depIdxs,
-		MessageInfos:      file_p2p_proto_p2p_proto_msgTypes,
+		GoTypes:           file_p2p_proto_goTypes,
+		DependencyIndexes: file_p2p_proto_depIdxs,
+		MessageInfos:      file_p2p_proto_msgTypes,
 	}.Build()
-	File_p2p_proto_p2p_proto = out.File
-	file_p2p_proto_p2p_proto_goTypes = nil
-	file_p2p_proto_p2p_proto_depIdxs = nil
+	File_p2p_proto = out.File
+	file_p2p_proto_goTypes = nil
+	file_p2p_proto_depIdxs = nil
 }

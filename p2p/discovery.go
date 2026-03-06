@@ -1,26 +1,33 @@
 package p2p
 
 import (
+	"p2p-network/p2p/proto"
 	"sync"
 )
 
 // PeerStore manages a thread-safe list of known, active peers in the swarm
 type PeerStore struct {
 	mu    sync.RWMutex
-	peers map[string]bool
+	peers map[string]proto.P2PNodeClient
 }
 
 func NewPeerStore() *PeerStore {
 	return &PeerStore{
-		peers: make(map[string]bool),
+		peers: make(map[string]proto.P2PNodeClient),
 	}
 }
 
 // Add safely registers a new peer address
-func (ps *PeerStore) Add(addr string) {
+func (ps *PeerStore) Add(addr string, client proto.P2PNodeClient) {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
-	ps.peers[addr] = true
+	ps.peers[addr] = client
+}
+
+func (ps *PeerStore) AddClient(addr string, client proto.P2PNodeClient) {
+	// ps.mu.Lock()
+	// defer ps.mu.Unlock()
+	ps.peers[addr] = client
 }
 
 // GetAll safely retrieves a snapshot of all known peer addresses
@@ -39,5 +46,6 @@ func (ps *PeerStore) GetAll() []string {
 func (ps *PeerStore) Has(addr string) bool {
 	ps.mu.RLock()
 	defer ps.mu.RUnlock()
-	return ps.peers[addr]
+	_, ok := ps.peers[addr]
+	return ok
 }

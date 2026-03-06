@@ -28,6 +28,7 @@ message PeerList {
 
 message ChunkRequest {
     string hash = 1;
+    string manifest_id = 2;
 }
 
 message ChunkPayload {

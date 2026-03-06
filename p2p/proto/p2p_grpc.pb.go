@@ -2,7 +2,7 @@
 // versions:
 // - protoc-gen-go-grpc v1.6.1
 // - protoc             v7.34.0
-// source: p2p/proto/p2p.proto
+// source: p2p.proto
 
 package proto
 
@@ -209,5 +209,5 @@ var P2PNode_ServiceDesc = grpc.ServiceDesc{
 			ServerStreams: true,
 		},
 	},
-	Metadata: "p2p/proto/p2p.proto",
+	Metadata: "p2p.proto",
 }
