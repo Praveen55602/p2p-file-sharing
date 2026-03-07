@@ -2,6 +2,7 @@ package p2p
 
 import (
 	"context"
+	"log"
 
 	"github.com/Praveen55602/file-chunker/manifest"
 )
@@ -39,5 +40,18 @@ func (l *Leecher) AddNewWorker(worker *Worker, peerAddr string) {
 }
 
 func (l *Leecher) StopLeecher() {
+	//once l.stop() is called all workers will also get stop automatically.
 	l.Stop()
+}
+
+func (l *Leecher) downloadProgress(hash string) {
+	l.activeChunks[hash] = true
+	for _, done := range l.activeChunks {
+		if !done {
+			return // Still missing chunks
+		}
+	}
+	log.Printf("🎉 DOWNLOAD COMPLETE! for file %s\n", l.manifest.Filename)
+	//stop all the workers
+	l.StopLeecher()
 }

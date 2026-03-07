@@ -187,7 +187,7 @@ func (n *Node) ConnectToPeer(peerAddr string) error {
 }
 
 // filename
-func (n *Node) StartDownload(manifestDir string, downloadDir string) error {
+func (n *Node) StartDownload(manifestDir string, downloadDir string) (*man.Manifest, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
@@ -195,7 +195,7 @@ func (n *Node) StartDownload(manifestDir string, downloadDir string) error {
 	manifest, err := manifest.LoadManifest(manifestDir)
 	if err != nil {
 		log.Print(err)
-		return err
+		return nil, err
 	}
 
 	log.Printf("Initializing download for %s (%d chunks)\n", manifest.Filename, len(manifest.ChunkHashes))
@@ -203,18 +203,18 @@ func (n *Node) StartDownload(manifestDir string, downloadDir string) error {
 	// runtime.Breakpoint()
 	filePath, err := downloadDirectorySetup(manifest, downloadDir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// runtime.Breakpoint()
 	fileChunkDir, err := chunkDirectorySetup(manifest)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	//create a assembler which will assemble the chunks and create a file for that at filePath
 	assembler, err := assembler.NewAssembler(manifest, filePath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// runtime.Breakpoint()
@@ -227,14 +227,14 @@ func (n *Node) StartDownload(manifestDir string, downloadDir string) error {
 		if client == nil {
 			conn, err := grpc.NewClient(addrs, grpc.WithTransportCredentials(insecure.NewCredentials()))
 			if err != nil {
-				return err
+				return nil, err
 			}
 
 			// 3. Create the Client Stub from our generated protobuf code
 			client = proto.NewP2PNodeClient(conn)
 			n.KnownPeers.Add(addrs, client)
 		}
-		newWorker := NewWorker(downloadCtx, assembler, fileChunkDir, leecher.leechQueue, addrs, client)
+		newWorker := NewWorker(downloadCtx, assembler, fileChunkDir, leecher.leechQueue, addrs, client, leecher)
 		leecher.AddNewWorker(newWorker, addrs)
 	}
 	n.KnownPeers.mu.RUnlock()
@@ -243,18 +243,21 @@ func (n *Node) StartDownload(manifestDir string, downloadDir string) error {
 
 	leecher.StartLeeching()
 
-	return nil
+	return manifest, nil
 }
 
-// And the helper:
-// func (n *Node) checkIfDownloadComplete() {
-// 	for _, done := range n.activeChunks {
-// 		if !done {
-// 			return // Still missing chunks
-// 		}
-// 	}
-// 	log.Printf("🎉 DOWNLOAD COMPLETE! File successfully assembled by Node %s\n", n.ListenAddr)
-// }
+func (n *Node) StopDownload(manifest *man.Manifest) {
+	n.mu.Lock()
+	leecher, ok := n.activeLeechers[manifest]
+	n.mu.Unlock()
+	if !ok {
+		log.Printf("Failed to stop the download")
+		return
+	}
+	leecher.StopLeecher()
+	delete(n.activeLeechers, manifest)
+	log.Printf("Download stopped for %s\n", manifest.Filename)
+}
 
 func chunkDirectorySetup(manifest *man.Manifest) (string, error) {
 	// create a chunk directory if not already there

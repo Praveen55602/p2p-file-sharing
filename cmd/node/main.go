@@ -74,7 +74,11 @@ func main() {
 		log.Print("failed to get download path")
 		return
 	}
-	node1.StartDownload(manifestDir, downloadDir)
+	_, err = node1.StartDownload(manifestDir, downloadDir)
+	if err != nil {
+		log.Print(err)
+		return
+	}
 
 	select {}
 }

@@ -23,9 +23,10 @@ type Worker struct {
 	peerClient    proto.P2PNodeClient
 	downloadCtx   context.Context
 	StopWorker    context.CancelFunc
+	leecher       *Leecher
 }
 
-func NewWorker(ctx context.Context, assembler *assembler.Assembler, chunksSaveDir string, workQueue chan string, peerAddr string, peerClient proto.P2PNodeClient) *Worker {
+func NewWorker(ctx context.Context, assembler *assembler.Assembler, chunksSaveDir string, workQueue chan string, peerAddr string, peerClient proto.P2PNodeClient, leecher *Leecher) *Worker {
 
 	w := &Worker{}
 	w.downloadCtx, w.StopWorker = context.WithCancel(ctx)
@@ -34,6 +35,7 @@ func NewWorker(ctx context.Context, assembler *assembler.Assembler, chunksSaveDi
 	w.workQueue = workQueue
 	w.peerAddr = peerAddr
 	w.peerClient = peerClient
+	w.leecher = leecher
 	return w
 }
 
@@ -81,8 +83,7 @@ func (w *Worker) HandleDownload(hash string) {
 		if err := w.saveChunk(chunkData); err != nil {
 			log.Print(err)
 		}
-
-		// n.checkIfDownloadComplete()
+		w.leecher.downloadProgress(hash)
 	}
 }
 
