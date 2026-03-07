@@ -85,19 +85,19 @@ func (n *Node) ExchangePeers(ctx context.Context, req *proto.PeerList) (*proto.P
 // 3. The Download: A peer wants a file chunk!
 func (n *Node) DownloadChunk(req *proto.ChunkRequest, stream proto.P2PNode_DownloadChunkServer) error {
 
-	chunkDir, err := common.GetChunksDir()
-	if err != nil {
-		log.Printf("[DownloadChunk] failed to get files directory: %w", err)
+	chunkDir := common.GetFilePath(common.ChunkDir) //common.GetChunksDir()
+	if chunkDir == "" {
+		// log.Printf("[DownloadChunk] failed to get files directory: %w", err)
 		return status.Errorf(codes.Internal, "Internal server error")
 	}
 
 	//need to work and find some better logic for this part
 	fileName := req.ManifestId[:len(req.ManifestId)-4]
 	// fileName, err := common.GetFileNameFromManifest(tmpManifest)
-	if err != nil {
-		log.Printf("[DownloadChunk] failed to get file name from manifest: %w", err)
-		return status.Errorf(codes.Internal, "Internal server error")
-	}
+	// if err != nil {
+	// 	log.Printf("[DownloadChunk] failed to get file name from manifest: %w", err)
+	// 	return status.Errorf(codes.Internal, "Internal server error")
+	// }
 	chunkPath := filepath.Join(chunkDir, fileName, req.Hash)
 	file, err := os.Open(chunkPath)
 	if err != nil {
@@ -198,6 +198,9 @@ func (n *Node) StartDownload(manifestDir string, downloadDir string) (*man.Manif
 		return nil, err
 	}
 
+	if n.activeLeechers[manifest].LeechingOn != nil {
+		return nil, fmt.Errorf("download already in progress")
+	}
 	log.Printf("Initializing download for %s (%d chunks)\n", manifest.Filename, len(manifest.ChunkHashes))
 
 	// runtime.Breakpoint()
@@ -229,10 +232,9 @@ func (n *Node) StartDownload(manifestDir string, downloadDir string) (*man.Manif
 			if err != nil {
 				return nil, err
 			}
-
 			// 3. Create the Client Stub from our generated protobuf code
 			client = proto.NewP2PNodeClient(conn)
-			n.KnownPeers.Add(addrs, client)
+			n.KnownPeers.AddClient(addrs, client)
 		}
 		newWorker := NewWorker(downloadCtx, assembler, fileChunkDir, leecher.leechQueue, addrs, client, leecher)
 		leecher.AddNewWorker(newWorker, addrs)
@@ -261,11 +263,12 @@ func (n *Node) StopDownload(manifest *man.Manifest) {
 
 func chunkDirectorySetup(manifest *man.Manifest) (string, error) {
 	// create a chunk directory if not already there
-	chunkDir, err := common.GetChunkSaveDir()
-	if err != nil {
-		return "", err
+	chunkDir := common.GetFilePath(common.ChunkDir) //common.GetChunkSaveDir()
+	if chunkDir == "" {
+		return "", fmt.Errorf("failed to get chunk directory")
 	}
-	err = os.MkdirAll(chunkDir, 0755)
+
+	err := os.MkdirAll(chunkDir, 0755)
 	if err != nil {
 		return "", fmt.Errorf("failed to create chunk directory %s: %w", chunkDir, err)
 	}

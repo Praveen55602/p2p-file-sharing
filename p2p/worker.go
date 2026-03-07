@@ -108,7 +108,7 @@ func (w *Worker) DownloadChunksFromStream(ctx context.Context, hash string) ([]b
 			chunkData = append(chunkData, payload.Data...)
 			continue
 		}
-		log.Printf("Stream failed from %s for chunk %s: %v\n", w.peerAddr, hash[:8], err)
+		// log.Printf("Stream failed from %s for chunk %s: %v\n", w.peerAddr, hash[:8], err)
 		return nil, err
 	}
 }

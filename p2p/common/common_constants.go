@@ -3,25 +3,17 @@ package common
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 
 	"github.com/Praveen55602/file-chunker/manifest"
 )
 
 // later we'll make it constand and private
 var (
-	ChunkGetDir  = `../../p2p/chunk_dir`
-	ChunkSaveDir = `../../downloads/chunks`
-	ManifestDir  = `../../p2p/chunk_dir/testfile/testfile-manifest.json`
-	DowloadDir   = `../../downloads`
+	ChunkDir    = `../../p2p/chunk_dir`
+	ManifestDir = `../../p2p/chunk_dir/testfile/testfile-manifest.json`
+	DowloadDir  = `../../downloads`
 )
-
-func GetChunksDir() (string, error) {
-	return filepath.Abs(ChunkGetDir)
-}
-
-func GetChunkSaveDir() (string, error) {
-	return ChunkSaveDir, nil //filepath.Abs(ChunkSaveDir)
-}
 
 func GetFileNameFromManifest(m manifest.Manifest) (string, error) {
 	nameLen := len(m.Filename) - len(m.FileExtention)
@@ -29,4 +21,15 @@ func GetFileNameFromManifest(m manifest.Manifest) (string, error) {
 		return "", fmt.Errorf("malformed filename in manifest")
 	}
 	return m.Filename[:nameLen], nil
+}
+
+func GetFilePath(fileRelPathToMain string) string {
+	_, filename, _, ok := runtime.Caller(0)
+	if !ok {
+		return ""
+	}
+	// Return the directory containing main.go
+	baseDir := filepath.Dir(filename)
+	return filepath.Clean(filepath.Join(baseDir, fileRelPathToMain))
+
 }
