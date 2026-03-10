@@ -1,0 +1,54 @@
+services:
+  peer-one:
+    image: p2p-file-sharing:latest
+    networks:
+      - p2p-net
+    ports:
+      - "9001:8080"
+    stdin_open: true
+    tty: true
+    command: ["-listen", ":8080", "-advertise", "peer-one:8080"]
+
+  peer-two:
+    image: p2p-file-sharing:latest
+    networks:
+      - p2p-net
+    ports:
+      - "9002:8080"
+    stdin_open: true
+    tty: true
+    command: ["-listen", ":8080", "-advertise", "peer-two:8080"]
+
+  peer-three:
+    image: p2p-file-sharing:latest
+    networks:
+      - p2p-net
+    ports:
+      - "9003:8080"
+    stdin_open: true
+    tty: true
+    command: ["-listen", ":8080", "-advertise", "peer-three:8080"]
+
+  peer-four:
+    image: p2p-file-sharing:latest
+    networks:
+      - p2p-net
+    ports:
+      - "9004:8080"
+    stdin_open: true
+    tty: true
+    command: ["-listen", ":8080", "-advertise", "peer-four:8080"]
+
+  peer-five:
+    image: p2p-file-sharing:latest
+    networks:
+      - p2p-net
+    ports:
+      - "9005:8080"
+    stdin_open: true
+    tty: true
+    command: ["-listen", ":8080", "-advertise", "peer-five:8080"]
+
+networks:
+  p2p-net:
+    driver: bridge
