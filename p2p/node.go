@@ -27,15 +27,17 @@ type Node struct {
 	// This ensures our struct officially satisfies the gRPC server interface
 	proto.UnimplementedP2PNodeServer
 	ListenAddr     string
+	PublicAddr     string
 	KnownPeers     *PeerStore
 	grpcServer     *grpc.Server
 	mu             sync.Mutex
 	activeLeechers map[*manifest.Manifest]Leecher
 }
 
-func NewNode(listenAddr string) *Node {
+func NewNode(listenAddr string, publicAddr string) *Node {
 	return &Node{
 		ListenAddr:     listenAddr,
+		PublicAddr:     publicAddr,
 		KnownPeers:     NewPeerStore(),
 		activeLeechers: make(map[*manifest.Manifest]Leecher),
 	}
@@ -65,14 +67,14 @@ func (n *Node) Handshake(ctx context.Context, req *proto.NodeInfo) (*proto.NodeI
 	n.KnownPeers.Add(req.ListenAddr, nil)
 
 	// We reply with our own address
-	return &proto.NodeInfo{ListenAddr: n.ListenAddr}, nil
+	return &proto.NodeInfo{ListenAddr: n.PublicAddr}, nil
 }
 
 // 2. Gossip: A peer is asking for our address book
 func (n *Node) ExchangePeers(ctx context.Context, req *proto.PeerList) (*proto.PeerList, error) {
 	// Add any new peers they told us about
 	for _, addr := range req.Addresses {
-		if addr != n.ListenAddr && !n.KnownPeers.Has(addr) {
+		if addr != n.ListenAddr && !n.KnownPeers.Has(addr) && addr != n.PublicAddr {
 			log.Printf("[Node %s] Discovered new peer via gossip: %s", n.ListenAddr, addr)
 			n.KnownPeers.Add(addr, nil)
 		}
@@ -106,7 +108,7 @@ func (n *Node) DownloadChunk(req *proto.ChunkRequest, stream proto.P2PNode_Downl
 	}
 	defer file.Close()
 
-	// THE MAGIC FIX: We stream the 512KB chunk in tiny 64KB blocks.
+	// We stream the 512KB chunk in tiny 64KB blocks.
 	// If the client's Watchdog timer cancels the request, stream.Send() will instantly
 	// throw an error and break the loop, saving us from reading the rest of the file!
 	buf := make([]byte, 64*1024)
@@ -133,7 +135,8 @@ func (n *Node) DownloadChunk(req *proto.ChunkRequest, stream proto.P2PNode_Downl
 // ConnectToPeer acts as the gRPC Client, establishing a connection and gossiping
 func (n *Node) ConnectToPeer(peerAddr string) error {
 	// 1. Prevent dialing ourselves or peers we already established connections with
-	if peerAddr == n.ListenAddr || n.KnownPeers.Has(peerAddr) {
+	// log.Print("connect to peer", peerAddr)
+	if peerAddr == n.ListenAddr || n.KnownPeers.Has(peerAddr) || peerAddr == n.PublicAddr {
 		return nil
 	}
 	log.Printf("[Node %s] Dialing peer %s...", n.ListenAddr, peerAddr)
@@ -152,7 +155,7 @@ func (n *Node) ConnectToPeer(peerAddr string) error {
 	defer cancel()
 
 	// --- THE HANDSHAKE ---
-	reqInfo := &proto.NodeInfo{ListenAddr: n.ListenAddr}
+	reqInfo := &proto.NodeInfo{ListenAddr: n.PublicAddr}
 	_, err = client.Handshake(ctx, reqInfo)
 	if err != nil {
 		conn.Close()
@@ -176,7 +179,7 @@ func (n *Node) ConnectToPeer(peerAddr string) error {
 
 	// Process the new peers they just gave us
 	for _, newPeerAddr := range peerListRes.Addresses {
-		if newPeerAddr != n.ListenAddr && !n.KnownPeers.Has(newPeerAddr) {
+		if newPeerAddr != n.ListenAddr && !n.KnownPeers.Has(newPeerAddr) && newPeerAddr != n.PublicAddr {
 			log.Printf("[Node %s] Discovered new peer via gossip: %s! Auto-dialing...\n", n.ListenAddr, newPeerAddr)
 
 			// Recursively dial the newly discovered peer in the background!

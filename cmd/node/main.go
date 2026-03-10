@@ -15,9 +15,18 @@ import (
 
 func main() {
 	listenAddr := flag.String("listen", ":3000", "Port to listen on")
+	advitise := flag.String("advertise", ":3000", "Public address for the node")
 	flag.Parse()
 
-	node := p2p.NewNode(*listenAddr)
+	if *listenAddr == "" {
+		log.Print("please provide listen address")
+		return
+	}
+	if *advitise == "" {
+		log.Print("please provide public address for the node")
+		return
+	}
+	node := p2p.NewNode(*listenAddr, *advitise)
 
 	go func() {
 		if err := node.Start(); err != nil {
