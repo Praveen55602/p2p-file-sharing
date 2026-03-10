@@ -24,6 +24,12 @@ func (ps *PeerStore) Add(addr string, client proto.P2PNodeClient) {
 	ps.peers[addr] = client
 }
 
+func (ps *PeerStore) Remove(addr string) {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	delete(ps.peers, addr)
+}
+
 func (ps *PeerStore) AddClient(addr string, client proto.P2PNodeClient) {
 	// ps.mu.Lock()
 	// defer ps.mu.Unlock()

@@ -26,20 +26,22 @@ import (
 type Node struct {
 	// This ensures our struct officially satisfies the gRPC server interface
 	proto.UnimplementedP2PNodeServer
-	ListenAddr     string
-	PublicAddr     string
-	KnownPeers     *PeerStore
-	grpcServer     *grpc.Server
-	mu             sync.Mutex
-	activeLeechers map[*manifest.Manifest]Leecher
+	ListenAddr      string
+	PublicAddr      string
+	KnownPeers      *PeerStore
+	AutoDialedPeers *PeerStore
+	grpcServer      *grpc.Server
+	mu              sync.Mutex
+	activeLeechers  map[*manifest.Manifest]Leecher
 }
 
 func NewNode(listenAddr string, publicAddr string) *Node {
 	return &Node{
-		ListenAddr:     listenAddr,
-		PublicAddr:     publicAddr,
-		KnownPeers:     NewPeerStore(),
-		activeLeechers: make(map[*manifest.Manifest]Leecher),
+		ListenAddr:      listenAddr,
+		PublicAddr:      publicAddr,
+		KnownPeers:      NewPeerStore(),
+		AutoDialedPeers: NewPeerStore(),
+		activeLeechers:  make(map[*manifest.Manifest]Leecher),
 	}
 }
 
@@ -135,8 +137,8 @@ func (n *Node) DownloadChunk(req *proto.ChunkRequest, stream proto.P2PNode_Downl
 // ConnectToPeer acts as the gRPC Client, establishing a connection and gossiping
 func (n *Node) ConnectToPeer(peerAddr string) error {
 	// 1. Prevent dialing ourselves or peers we already established connections with
-	// log.Print("connect to peer", peerAddr)
 	if peerAddr == n.ListenAddr || n.KnownPeers.Has(peerAddr) || peerAddr == n.PublicAddr {
+		log.Printf("[ConnectToPeer] Already known peer %s!", peerAddr)
 		return nil
 	}
 	log.Printf("[Node %s] Dialing peer %s...", n.ListenAddr, peerAddr)
@@ -144,7 +146,7 @@ func (n *Node) ConnectToPeer(peerAddr string) error {
 	// 2. Establish the HTTP/2 connection (Using 'insecure' because we aren't using TLS/SSL certificates for local testing)
 	conn, err := grpc.NewClient(peerAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to dial peer %s: %w", peerAddr, err)
 	}
 
 	// 3. Create the Client Stub from our generated protobuf code
@@ -159,7 +161,7 @@ func (n *Node) ConnectToPeer(peerAddr string) error {
 	_, err = client.Handshake(ctx, reqInfo)
 	if err != nil {
 		conn.Close()
-		return err
+		return fmt.Errorf("failed to handshake with %s: %w", peerAddr, err)
 	}
 
 	// Save this client stub in our connection pool so the chunk workers can use it later!
@@ -179,11 +181,17 @@ func (n *Node) ConnectToPeer(peerAddr string) error {
 
 	// Process the new peers they just gave us
 	for _, newPeerAddr := range peerListRes.Addresses {
-		if newPeerAddr != n.ListenAddr && !n.KnownPeers.Has(newPeerAddr) && newPeerAddr != n.PublicAddr {
+		if newPeerAddr != n.ListenAddr && !n.KnownPeers.Has(newPeerAddr) && newPeerAddr != n.PublicAddr &&
+			!n.AutoDialedPeers.Has(newPeerAddr) {
 			log.Printf("[Node %s] Discovered new peer via gossip: %s! Auto-dialing...\n", n.ListenAddr, newPeerAddr)
-
+			n.AutoDialedPeers.Add(newPeerAddr, nil)
 			// Recursively dial the newly discovered peer in the background!
-			go n.ConnectToPeer(newPeerAddr)
+			go func() {
+				if err := n.ConnectToPeer(newPeerAddr); err != nil {
+					log.Printf("failed to connect with discovered peer: %s err: %v\n", newPeerAddr, err)
+				}
+				n.AutoDialedPeers.Remove(newPeerAddr)
+			}()
 		}
 	}
 	return nil
