@@ -2,17 +2,15 @@ package common
 
 import (
 	"fmt"
-	"path/filepath"
-	"runtime"
 
 	"github.com/Praveen55602/file-chunker/manifest"
 )
 
 // later we'll make it constand and private
 var (
-	ChunkDir    = `../../p2p/chunk_dir`
-	ManifestDir = `../../p2p/chunk_dir/testfile/testfile-manifest.json`
-	DowloadDir  = `../../downloads`
+	ChunkDir    = `P2P/p2p/chunks_dir`
+	ManifestDir = ``
+	DowloadDir  = `P2P/downloads`
 )
 
 func GetFileNameFromManifest(m manifest.Manifest) (string, error) {
@@ -21,15 +19,4 @@ func GetFileNameFromManifest(m manifest.Manifest) (string, error) {
 		return "", fmt.Errorf("malformed filename in manifest")
 	}
 	return m.Filename[:nameLen], nil
-}
-
-func GetFilePath(fileRelPathToMain string) string {
-	_, filename, _, ok := runtime.Caller(0)
-	if !ok {
-		return ""
-	}
-	// Return the directory containing main.go
-	baseDir := filepath.Dir(filename)
-	return filepath.Clean(filepath.Join(baseDir, fileRelPathToMain))
-
 }

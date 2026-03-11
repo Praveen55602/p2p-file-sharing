@@ -89,8 +89,8 @@ func (n *Node) ExchangePeers(ctx context.Context, req *proto.PeerList) (*proto.P
 // 3. The Download: A peer wants a file chunk!
 func (n *Node) DownloadChunk(req *proto.ChunkRequest, stream proto.P2PNode_DownloadChunkServer) error {
 
-	chunkDir := common.GetFilePath(common.ChunkDir) //common.GetChunksDir()
-	if chunkDir == "" {
+	chunkDir, err := filepath.Abs(common.ChunkDir) //common.GetChunksDir()
+	if err != nil {
 		// log.Printf("[DownloadChunk] failed to get files directory: %w", err)
 		return status.Errorf(codes.Internal, "Internal server error")
 	}
@@ -205,7 +205,6 @@ func (n *Node) StartDownload(manifestDir string, downloadDir string) (*man.Manif
 	// runtime.Breakpoint()
 	manifest, err := manifest.LoadManifest(manifestDir)
 	if err != nil {
-		log.Print(err)
 		return nil, err
 	}
 
@@ -274,12 +273,12 @@ func (n *Node) StopDownload(manifest *man.Manifest) {
 
 func chunkDirectorySetup(manifest *man.Manifest) (string, error) {
 	// create a chunk directory if not already there
-	chunkDir := common.GetFilePath(common.ChunkDir) //common.GetChunkSaveDir()
-	if chunkDir == "" {
+	chunkDir, err := filepath.Abs(common.ChunkDir) //common.GetChunkSaveDir()
+	if err != nil {
 		return "", fmt.Errorf("failed to get chunk directory")
 	}
 
-	err := os.MkdirAll(chunkDir, 0755)
+	err = os.MkdirAll(chunkDir, 0755)
 	if err != nil {
 		return "", fmt.Errorf("failed to create chunk directory %s: %w", chunkDir, err)
 	}

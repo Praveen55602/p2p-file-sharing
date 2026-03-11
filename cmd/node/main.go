@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"flag"
-	"fmt"
 	"log"
 	"os"
 	"p2p-network/p2p"
@@ -60,6 +59,7 @@ func main() {
 				log.Print("please provide manifest path ")
 				continue
 			}
+
 			var err error
 			common.ManifestDir, err = filepath.Abs(*manifestPath)
 			if err != nil {
@@ -67,17 +67,17 @@ func main() {
 				continue
 			}
 
-			downloadDir := common.GetFilePath(common.DowloadDir)
-			if downloadDir == "" {
-				log.Print("failed to get download path")
-				return
-			}
-			_, err = node.StartDownload(common.ManifestDir, downloadDir)
+			common.DowloadDir, err = filepath.Abs(common.DowloadDir)
 			if err != nil {
 				log.Print(err)
 				continue
 			}
-			fmt.Println("Executing:", cmd)
+
+			_, err = node.StartDownload(common.ManifestDir, common.DowloadDir)
+			if err != nil {
+				log.Print(err)
+				continue
+			}
 		} else if strings.Contains(cmd, "connect") {
 			cmdData := strings.Split(cmd, " ")
 			if len(cmdData) < 2 {
