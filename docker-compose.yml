@@ -5,6 +5,9 @@ services:
       - p2p-net
     ports:
       - "9001:8080"
+    volumes:
+      - D:/Projects/p2p-docker-setup/peer-one/chunks:/root/P2P/p2p/chunks_dir
+      - D:/Projects/p2p-docker-setup/peer-one/downloads:/root/P2P/downloads
     stdin_open: true
     tty: true
     command: ["-listen", ":8080", "-advertise", "peer-one:8080"]
@@ -15,6 +18,9 @@ services:
       - p2p-net
     ports:
       - "9002:8080"
+    volumes:
+      - D:/Projects/p2p-docker-setup/peer-two/chunks:/root/P2P/p2p/chunks_dir
+      - D:/Projects/p2p-docker-setup/peer-two/downloads:/root/P2P/downloads
     stdin_open: true
     tty: true
     command: ["-listen", ":8080", "-advertise", "peer-two:8080"]
@@ -25,6 +31,9 @@ services:
       - p2p-net
     ports:
       - "9003:8080"
+    volumes:
+      - D:/Projects/p2p-docker-setup/peer-three/chunks:/root/P2P/p2p/chunks_dir
+      - D:/Projects/p2p-docker-setup/peer-three/downloads:/root/P2P/downloads
     stdin_open: true
     tty: true
     command: ["-listen", ":8080", "-advertise", "peer-three:8080"]
@@ -35,6 +44,9 @@ services:
       - p2p-net
     ports:
       - "9004:8080"
+    volumes:
+      - D:/Projects/p2p-docker-setup/peer-four/chunks:/root/P2P/p2p/chunks_dir
+      - D:/Projects/p2p-docker-setup/peer-four/downloads:/root/P2P/downloads
     stdin_open: true
     tty: true
     command: ["-listen", ":8080", "-advertise", "peer-four:8080"]
@@ -45,6 +57,9 @@ services:
       - p2p-net
     ports:
       - "9005:8080"
+    volumes:
+      - D:/Projects/p2p-docker-setup/peer-five/chunks:/root/P2P/p2p/chunks_dir
+      - D:/Projects/p2p-docker-setup/peer-five/downloads:/root/P2P/downloads
     stdin_open: true
     tty: true
     command: ["-listen", ":8080", "-advertise", "peer-five:8080"]
